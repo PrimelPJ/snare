@@ -24,6 +24,9 @@ locals {
     { name = "Latitude", type = "real" },
     { name = "Longitude", type = "real" },
     { name = "Asn", type = "string" },
+    { name = "AsnOrg", type = "string" },
+    { name = "Org", type = "string" },
+    { name = "OrgSource", type = "string" },
     { name = "Honeypot", type = "string" },
   ]
 }

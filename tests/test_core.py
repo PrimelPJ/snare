@@ -4,7 +4,7 @@ import json
 import pytest
 
 from snare.events import CONNECT, HTTP_REQUEST, LOGIN_ATTEMPT, MAX_FIELD, Event, EventBus
-from snare.geo import GeoEnricher, GeoInfo, TTLCache, is_public
+from snare.geo import GeoEnricher, GeoInfo, TTLCache, _asn_holder, is_public
 from snare.sinks import BatchingSink, JsonlSink
 from snare.stats import Stats
 
@@ -106,6 +106,29 @@ async def test_geo_caches_lookups():
     await g(e2)
     assert calls == ["8.8.8.8"]
     assert e2.country_code == "CA" and e2.lat == 51.0
+
+
+async def test_geo_keeps_asn_holder_and_org_apart():
+    class Fake:
+        async def lookup(self, ip):
+            return GeoInfo(asn="AS16509 Amazon.com, Inc.", asn_org="Amazon.com, Inc.",
+                           org="Example Customer Ltd", org_source="ip-api")
+
+    e = ev()
+    await GeoEnricher(Fake())(e)
+    assert e.asn_org == "Amazon.com, Inc."
+    assert e.org == "Example Customer Ltd"
+    assert e.org_source == "ip-api"
+    row = e.to_azure()
+    assert row["AsnOrg"] == "Amazon.com, Inc." and row["Org"] == "Example Customer Ltd"
+    assert row["OrgSource"] == "ip-api"
+
+
+def test_asn_holder_strips_as_number():
+    assert _asn_holder("AS15169 Google LLC") == "Google LLC"
+    assert _asn_holder("AS64500") is None
+    assert _asn_holder("") is None
+    assert _asn_holder(None) is None
 
 
 async def test_geo_skips_private_ips():

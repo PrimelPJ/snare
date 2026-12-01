@@ -58,6 +58,9 @@ class Event:
     lat: float | None = None
     lon: float | None = None
     asn: str | None = None
+    asn_org: str | None = None
+    org: str | None = None
+    org_source: str | None = None
     # Filled in when the event is created.
     time: str = field(default_factory=utcnow)
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
@@ -94,6 +97,9 @@ class Event:
             "Latitude": d.pop("lat"),
             "Longitude": d.pop("lon"),
             "Asn": d.pop("asn"),
+            "AsnOrg": d.pop("asn_org"),
+            "Org": d.pop("org"),
+            "OrgSource": d.pop("org_source"),
             "Honeypot": d.pop("honeypot"),
         }
 

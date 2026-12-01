@@ -35,6 +35,14 @@ class GeoInfo:
     lat: float | None = None
     lon: float | None = None
     asn: str | None = None
+    # AS holder name. For residential ranges this is often the carrier's
+    # parent company, for cloud it is the provider.
+    asn_org: str | None = None
+    # Free-text organisation. Only set when the source provides one, and it
+    # can name the end customer rather than the network owner.
+    org: str | None = None
+    # Which backend filled the org fields: "ip-api" or "maxmind".
+    org_source: str | None = None
 
 
 EMPTY = GeoInfo()
@@ -93,11 +101,12 @@ class MaxMindBackend:
         rec = self._city.get(ip) or {}
         loc = rec.get("location", {})
         country = rec.get("country", {})
-        asn = None
+        asn = asn_org = None
         if self._asn:
             a = self._asn.get(ip) or {}
             if a:
-                asn = f"AS{a.get('autonomous_system_number')} {a.get('autonomous_system_organization', '')}".strip()
+                asn_org = a.get("autonomous_system_organization") or None
+                asn = f"AS{a.get('autonomous_system_number')} {asn_org or ''}".strip()
         return GeoInfo(
             country=country.get("names", {}).get("en"),
             country_code=country.get("iso_code"),
@@ -105,11 +114,23 @@ class MaxMindBackend:
             lat=loc.get("latitude"),
             lon=loc.get("longitude"),
             asn=asn,
+            asn_org=asn_org,
+            org_source="maxmind" if asn_org else None,
         )
 
 
+def _asn_holder(as_field: str | None) -> str | None:
+    """ip-api's "as" is "AS15169 Google LLC"; keep only the holder name."""
+    if not as_field:
+        return None
+    number, _, name = as_field.partition(" ")
+    if not number.upper().startswith("AS"):
+        return as_field.strip() or None
+    return name.strip() or None
+
+
 class IpApiBackend:
-    URL = "http://ip-api.com/json/{ip}?fields=status,country,countryCode,city,lat,lon,as"
+    URL = "http://ip-api.com/json/{ip}?fields=status,country,countryCode,city,lat,lon,as,org"
 
     def __init__(self, per_minute: int = 40) -> None:
         self.per_minute = per_minute
@@ -143,6 +164,9 @@ class IpApiBackend:
             lat=data.get("lat"),
             lon=data.get("lon"),
             asn=data.get("as"),
+            asn_org=_asn_holder(data.get("as")),
+            org=data.get("org") or None,
+            org_source="ip-api",
         )
 
     async def close(self) -> None:
@@ -166,6 +190,9 @@ class GeoEnricher:
             event.lat = info.lat
             event.lon = info.lon
             event.asn = info.asn
+            event.asn_org = info.asn_org
+            event.org = info.org
+            event.org_source = info.org_source
 
     async def resolve(self, ip: str) -> GeoInfo | None:
         if not is_public(ip):
