@@ -54,7 +54,7 @@ class Dashboard:
         if not self.token:
             return True
         given = request.query.get("token") or request.cookies.get("snare_token") or ""
-        return secrets.compare_digest(given, self.token)
+        return secrets.compare_digest(given.encode(), self.token.encode())
 
     async def index(self, request: web.Request) -> web.StreamResponse:
         if not self._authorized(request):

@@ -115,3 +115,11 @@ async def test_dashboard_streams_events_over_websocket():
         assert all(m["type"] == "event" and m["event"]["lat"] is not None for m in msgs)
         await ws.close()
     bus_task.cancel()
+
+
+async def test_dashboard_rejects_non_ascii_token_with_401():
+    dash = Dashboard(Stats(), (51.0, -114.0), "test", token="s3cret")
+    async with TestClient(TestServer(dash.app())) as client:
+        assert (await client.get("/api/stats", params={"token": "séc"})).status == 401
+        assert (await client.get("/api/stats", params={"token": "wrong"})).status == 401
+        assert (await client.get("/api/stats", params={"token": "s3cret"})).status == 200
