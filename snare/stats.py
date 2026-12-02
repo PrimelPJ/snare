@@ -10,6 +10,20 @@ from .events import CONNECT, HTTP_REQUEST, LOGIN_ATTEMPT, Event
 
 TOP_N = 10
 TIMELINE_MINUTES = 60
+MAX_TRACKED = 20_000  # distinct keys per attacker-keyed counter before pruning
+
+
+def _bump(counter: Counter[str], key: str, limit: int = MAX_TRACKED) -> None:
+    """Count a key, and drop the rarest half if the counter gets too big.
+
+    Usernames, passwords and paths come from attackers, so without a cap a
+    long running honeypot would keep every unique value it ever saw.
+    """
+    counter[key] += 1
+    if len(counter) > limit:
+        keep = counter.most_common(limit // 2)
+        counter.clear()
+        counter.update(dict(keep))
 
 
 class Stats:
@@ -40,11 +54,11 @@ class Stats:
             if event.country:
                 self.country_names[event.country_code] = event.country
         if event.kind == LOGIN_ATTEMPT:
-            self.usernames[event.username or ""] += 1
-            self.passwords[event.password or ""] += 1
-            self.combos[f"{event.username or ''} / {event.password or ''}"] += 1
+            _bump(self.usernames, event.username or "")
+            _bump(self.passwords, event.password or "")
+            _bump(self.combos, f"{event.username or ''} / {event.password or ''}")
         if event.kind == HTTP_REQUEST and event.path:
-            self.paths[event.path] += 1
+            _bump(self.paths, event.path)
         self._bump_timeline(now)
         self.recent.append(event.to_dict())
 

@@ -194,3 +194,28 @@ async def test_batching_sink_retries_without_losing_order():
     assert await sink.flush_once()
     assert await sink.flush_once()
     assert sent == ["a", "b", "c"] and sink.failures == 1 and not sink.buffer
+
+
+def test_stats_counters_are_bounded_and_keep_common_values():
+    from snare import stats as stats_mod
+
+    s = Stats()
+    n = stats_mod.MAX_TRACKED
+    for i in range(3 * n):
+        s.add(Event("ssh", "login_attempt", "1.2.3.4", 1, 22, username="root", password=f"junk{i}"))
+        if i % 10 == 0:  # a genuinely common password keeps showing up
+            s.add(Event("ssh", "login_attempt", "1.2.3.4", 1, 22, username="root", password="123456"))
+    assert len(s.passwords) <= n
+    assert len(s.combos) <= n
+    assert s.snapshot()["passwords"][0][0] == "123456"
+    assert s.snapshot()["usernames"][0] == ["root", s.total]
+    assert len(s.ips) == 1  # unique IP count is still exact
+
+
+def test_stats_paths_are_bounded():
+    from snare import stats as stats_mod
+
+    s = Stats()
+    for i in range(stats_mod.MAX_TRACKED * 2):
+        s.add(Event("http", "http_request", "5.6.7.8", 1, 80, path=f"/p{i}"))
+    assert len(s.paths) <= stats_mod.MAX_TRACKED
