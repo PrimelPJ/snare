@@ -123,3 +123,22 @@ async def test_dashboard_rejects_non_ascii_token_with_401():
         assert (await client.get("/api/stats", params={"token": "séc"})).status == 401
         assert (await client.get("/api/stats", params={"token": "wrong"})).status == 401
         assert (await client.get("/api/stats", params={"token": "s3cret"})).status == 200
+
+
+async def test_telnet_drops_client_that_only_sends_blank_lines():
+    bus = EventBus()
+    limiter = ConnectionLimiter()
+    server = await start_telnet(bus, "127.0.0.1", 0, limiter)
+    port = server.sockets[0].getsockname()[1]
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    try:
+        writer.write(b"\r\n" * 50)
+        await writer.drain()
+        # The server must hang up on its own; reading to EOF proves it did.
+        await asyncio.wait_for(reader.read(), 5)
+        await asyncio.sleep(0.1)
+        assert limiter.open_total == 0
+        assert logins(bus) == []
+    finally:
+        writer.close()
+        server.close()
