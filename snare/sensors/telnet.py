@@ -23,6 +23,7 @@ LOGIN_FAILURE_MSG = b"\r\nLogin incorrect\r\n"
 MAX_TRIES = 3
 READ_TIMEOUT = 30
 MAX_LINE = 512
+MAX_BLANK_LINES = 10  # blank lines tolerated before a username, then hang up
 
 
 def strip_telnet(data: bytes) -> bytes:
@@ -83,7 +84,11 @@ class TelnetSensor:
                 writer.write(LOGIN_PROMPT)
                 await writer.drain()
                 user = await read_line(reader)
+                blanks = 0
                 while user == "":  # skip blank lines and leftover CR/LF
+                    blanks += 1
+                    if blanks > MAX_BLANK_LINES:
+                        return  # a client that never types a username must not hold the slot
                     user = await read_line(reader)
                 if user is None:
                     return
