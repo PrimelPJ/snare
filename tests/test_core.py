@@ -219,3 +219,30 @@ def test_stats_paths_are_bounded():
     for i in range(stats_mod.MAX_TRACKED * 2):
         s.add(Event("http", "http_request", "5.6.7.8", 1, 80, path=f"/p{i}"))
     assert len(s.paths) <= stats_mod.MAX_TRACKED
+
+
+# ---------- history ----------
+
+def test_load_history_counts_events_at_their_own_time(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    from snare.__main__ import load_history
+
+    old = ev()
+    old.time = "2020-01-01T10:00:00.000Z"
+    recent_time = datetime.now(timezone.utc) - timedelta(minutes=5)
+    recent = ev()
+    recent.time = recent_time.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    bad = ev()
+    bad.time = "not a time"
+    with open(tmp_path / "events-2020-01-01.jsonl", "w") as f:
+        for e in (old, old, recent, bad):
+            f.write(json.dumps(e.to_dict()) + "\n")
+
+    s = Stats()
+    assert load_history(s, tmp_path) == 3  # the bad timestamp line is skipped
+    assert s.total == 3
+    tl = s.timeline()
+    assert tl[-1] == 0  # nothing is counted in the current minute
+    assert sum(tl) == 1  # only the recent event is inside the 60 minute window
+    assert tl[-6] == 1
