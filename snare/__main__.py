@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import signal
+from datetime import datetime
 from pathlib import Path
 
 from .dashboard import Dashboard, start_dashboard
@@ -65,9 +66,15 @@ def load_history(stats: Stats, data_dir: Path, limit: int = 20_000) -> int:
     for f in files:
         lines.extend(f.read_text(encoding="utf-8", errors="replace").splitlines())
     loaded = 0
+    last_ts = 0.0
     for line in lines[-limit:]:
         try:
-            stats.add(Event(**json.loads(line)))
+            event = Event(**json.loads(line))
+            # Count the event at the time it happened, not at load time, so
+            # a restart does not show a spike in the live timeline.
+            ts = datetime.fromisoformat(event.time).timestamp()
+            last_ts = max(last_ts, ts)  # keep the timeline in order
+            stats.add(event, last_ts)
             loaded += 1
         except (ValueError, TypeError):
             continue

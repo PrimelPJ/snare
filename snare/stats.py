@@ -70,9 +70,9 @@ class Stats:
         # fill gaps with zero minutes so the sparkline stays honest
         if self._timeline:
             last = self._timeline[-1][0]
-            for m in range(last + 1, minute):
-                if minute - m < TIMELINE_MINUTES:
-                    self._timeline.append([m, 0])
+            # Only minutes inside the window matter, so skip a long idle gap.
+            for m in range(max(last + 1, minute - TIMELINE_MINUTES + 1), minute):
+                self._timeline.append([m, 0])
         self._timeline.append([minute, 1])
 
     def timeline(self, now: float | None = None) -> list[int]:
