@@ -38,7 +38,8 @@ class Dashboard:
             return
         msg = json.dumps({"type": "event", "event": event.to_dict(), "stats": self._light_stats()})
         dead = []
-        for ws in self.clients:
+        # Copy the set: browsers can connect or leave while we await a send.
+        for ws in list(self.clients):
             try:
                 await asyncio.wait_for(ws.send_str(msg), 2)
             except (ConnectionError, asyncio.TimeoutError, RuntimeError):
