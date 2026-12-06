@@ -142,3 +142,32 @@ async def test_telnet_drops_client_that_only_sends_blank_lines():
     finally:
         writer.close()
         server.close()
+
+
+class _FakeWS:
+    def __init__(self, on_send=None):
+        self.sent = []
+        self._on_send = on_send
+
+    async def send_str(self, msg):
+        await asyncio.sleep(0)
+        if self._on_send:
+            self._on_send()
+        self.sent.append(msg)
+
+
+async def test_dashboard_broadcast_survives_clients_changing_during_send():
+    from snare.events import Event
+
+    dash = Dashboard(Stats(), (51.0, -114.0), "test")
+    late = _FakeWS()
+    first = _FakeWS(on_send=lambda: dash.clients.add(late))
+    second = _FakeWS()
+    dash.clients.update({first, second})
+
+    await dash.on_event(Event("ssh", LOGIN_ATTEMPT, "203.0.113.9", 4000, 22, username="u", password="p"))
+
+    # Everyone who was connected when the event arrived gets it.
+    assert len(first.sent) == 1 and len(second.sent) == 1
+    # A browser that joined mid-broadcast is kept for later events.
+    assert late in dash.clients
