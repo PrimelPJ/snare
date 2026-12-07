@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import json
+import os
 
 import aiohttp
 import asyncssh
@@ -12,7 +13,7 @@ from snare.dashboard import Dashboard
 from snare.events import LOGIN_ATTEMPT, EventBus
 from snare.sensors.common import ConnectionLimiter
 from snare.sensors.http import build_app
-from snare.sensors.ssh import start_ssh
+from snare.sensors.ssh import load_host_key, start_ssh
 from snare.sensors.telnet import start_telnet, strip_telnet
 from snare.simulate import simulate
 from snare.stats import Stats
@@ -171,3 +172,18 @@ async def test_dashboard_broadcast_survives_clients_changing_during_send():
     assert len(first.sent) == 1 and len(second.sent) == 1
     # A browser that joined mid-broadcast is kept for later events.
     assert late in dash.clients
+
+
+def test_host_key_is_never_group_or_world_readable(tmp_path, monkeypatch):
+    # chmod after the write would hide the bug, so turn it off: the file has
+    # to be private from the moment it is created.
+    monkeypatch.setattr("pathlib.Path.chmod", lambda self, mode: None)
+    old = os.umask(0o022)
+    try:
+        path = tmp_path / "keys" / "host_key"
+        key = load_host_key(path)
+    finally:
+        os.umask(old)
+    assert path.stat().st_mode & 0o777 == 0o600
+    # A second call reads the same key back.
+    assert load_host_key(path).export_public_key() == key.export_public_key()
