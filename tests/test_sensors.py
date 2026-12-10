@@ -187,3 +187,19 @@ def test_host_key_is_never_group_or_world_readable(tmp_path, monkeypatch):
     assert path.stat().st_mode & 0o777 == 0o600
     # A second call reads the same key back.
     assert load_host_key(path).export_public_key() == key.export_public_key()
+
+
+async def test_http_bad_bodies_get_the_normal_page_not_a_leaky_error():
+    bus = EventBus()
+    async with TestClient(TestServer(build_app(bus, 80))) as client:
+        broken = await client.post(
+            "/login",
+            data=b"--x\r\ngarbage",
+            headers={"Content-Type": "multipart/form-data; boundary=x"},
+        )
+        too_big = await client.post("/login", data={"username": "a", "password": "b" * 20_000})
+        for r in (broken, too_big):
+            assert r.status == 200
+            assert r.headers["Server"] == "lighttpd/1.4.59"
+    # Both requests are still logged as plain requests.
+    assert [e.path for e in bus._queue._queue] == ["/login", "/login"]
