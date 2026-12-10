@@ -63,7 +63,13 @@ def build_app(bus: EventBus, port: int) -> web.Application:
             bus.publish(Event("http", LOGIN_ATTEMPT, ip, src_port, port, username=creds[0], password=creds[1], **common))
 
         if request.method == "POST":
-            form = await request.post() if request.can_read_body else {}
+            try:
+                form = await request.post() if request.can_read_body else {}
+            except Exception:
+                # Broken or oversized bodies must not reach aiohttp's own error
+                # page: its Server header and traceback give the honeypot away.
+                log.debug("unreadable POST body from %s", ip, exc_info=True)
+                form = {}
             user = form.get("username") or form.get("user") or form.get("login")
             password = form.get("password") or form.get("pass") or form.get("pwd")
             if user is not None or password is not None:
