@@ -93,6 +93,13 @@ class BatchingSink:
         self.sent += len(batch)
         return True
 
+    async def flush_all(self) -> bool:
+        """Send everything buffered. Stops at the first failed upload."""
+        while self.buffer:
+            if not await self.flush_once():
+                return False
+        return True
+
     async def run(self) -> None:
         backoff = 1.0
         while True:

@@ -81,12 +81,33 @@ def load_history(stats: Stats, data_dir: Path, limit: int = 20_000) -> int:
     return loaded
 
 
+SHUTDOWN_GRACE = 5.0  # seconds to wait for queued events, and again for each sink
+
+
+async def finish_pending(bus: EventBus, batching: list[BatchingSink], timeout: float = SHUTDOWN_GRACE) -> None:
+    """Let queued events reach every sink before the process exits.
+
+    Both waits are capped so a dead Azure endpoint cannot block shutdown.
+    """
+    try:
+        await asyncio.wait_for(bus.drain(), timeout)
+    except asyncio.TimeoutError:
+        log.warning("event queue not empty after %.0fs, dropping the rest", timeout)
+    for sink in batching:
+        try:
+            if not await asyncio.wait_for(sink.flush_all(), timeout):
+                log.warning("upload failed at shutdown, %d events not sent", len(sink.buffer))
+        except asyncio.TimeoutError:
+            log.warning("upload timed out at shutdown, %d events not sent", len(sink.buffer))
+
+
 async def main(args: argparse.Namespace) -> None:
     bus = EventBus()
     stats = Stats()
     dash = Dashboard(stats, (args.home_lat, args.home_lon), args.name, args.map_token)
     tasks: list[asyncio.Task] = []
     closers = []
+    batching: list[BatchingSink] = []
 
     if args.mode == "run":
         data_dir = Path(args.data_dir)
@@ -104,6 +125,7 @@ async def main(args: argparse.Namespace) -> None:
             upload, close = azure_uploader(args.dce_endpoint, args.dcr_id, args.stream)
             azure = BatchingSink(upload)
             bus.subscribe(azure)
+            batching.append(azure)
             tasks.append(asyncio.create_task(azure.run()))
             closers.append(close)
             log.info("shipping events to Azure Log Analytics")
@@ -135,6 +157,7 @@ async def main(args: argparse.Namespace) -> None:
         s.close()
     if http_runner:
         await http_runner.cleanup()
+    await finish_pending(bus, batching)
     await map_runner.cleanup()
     for t in tasks:
         t.cancel()
