@@ -246,3 +246,41 @@ def test_load_history_counts_events_at_their_own_time(tmp_path):
     assert tl[-1] == 0  # nothing is counted in the current minute
     assert sum(tl) == 1  # only the recent event is inside the 60 minute window
     assert tl[-6] == 1
+
+
+async def test_shutdown_delivers_queued_events_and_flushes_the_batch():
+    from snare.__main__ import finish_pending
+
+    uploaded = []
+
+    async def upload(batch):
+        uploaded.extend(batch)
+
+    bus = EventBus()
+    sink = BatchingSink(upload, batch_size=500, flush_seconds=3600)
+    bus.subscribe(sink)
+    runner = asyncio.create_task(bus.run())
+    for i in range(5):
+        bus.publish(Event("ssh", CONNECT, f"203.0.113.{i}", 4000 + i, 22))
+
+    await finish_pending(bus, [sink])
+    runner.cancel()
+
+    assert len(uploaded) == 5
+    assert len(sink.buffer) == 0
+
+
+async def test_shutdown_does_not_hang_when_the_upload_keeps_failing():
+    from snare.__main__ import finish_pending
+
+    async def upload(batch):
+        await asyncio.sleep(3600)
+
+    bus = EventBus()
+    sink = BatchingSink(upload)
+    bus.subscribe(sink)
+    runner = asyncio.create_task(bus.run())
+    bus.publish(Event("ssh", CONNECT, "203.0.113.9", 4000, 22))
+
+    await asyncio.wait_for(finish_pending(bus, [sink], timeout=0.3), 3)
+    runner.cancel()
