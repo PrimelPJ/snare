@@ -145,6 +145,39 @@ async def test_telnet_drops_client_that_only_sends_blank_lines():
         server.close()
 
 
+async def test_telnet_drops_client_that_drips_bytes_forever(monkeypatch):
+    from snare.sensors import telnet
+
+    # Each byte arrives well inside READ_TIMEOUT, so only a limit on the whole
+    # session can end this connection.
+    monkeypatch.setattr(telnet, "SESSION_TIMEOUT", 1.0, raising=False)
+    bus = EventBus()
+    limiter = ConnectionLimiter()
+    server = await start_telnet(bus, "127.0.0.1", 0, limiter)
+    port = server.sockets[0].getsockname()[1]
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+
+    async def drip():
+        try:
+            for _ in range(40):
+                writer.write(b"a")
+                await writer.drain()
+                await asyncio.sleep(0.2)
+        except ConnectionError:
+            pass
+
+    dripper = asyncio.create_task(drip())
+    try:
+        await asyncio.wait_for(reader.read(), 4)  # EOF means the server hung up
+        await asyncio.sleep(0.1)
+        assert limiter.open_total == 0
+        assert logins(bus) == []
+    finally:
+        dripper.cancel()
+        writer.close()
+        server.close()
+
+
 class _FakeWS:
     def __init__(self, on_send=None):
         self.sent = []
