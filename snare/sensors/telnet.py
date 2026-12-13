@@ -23,6 +23,7 @@ LOGIN_FAILURE_MSG = b"\r\nLogin incorrect\r\n"
 MAX_TRIES = 3
 READ_TIMEOUT = 30
 MAX_LINE = 512
+SESSION_TIMEOUT = 120  # seconds for the whole login exchange, so slow clients free their slot
 MAX_BLANK_LINES = 10  # blank lines tolerated before a username, then hang up
 
 
@@ -78,31 +79,32 @@ class TelnetSensor:
             return
         try:
             self.bus.publish(Event("telnet", CONNECT, ip, src_port, self.port))
-            # Ask the client to let us echo, like a real telnetd.
-            writer.write(bytes([IAC, 251, 1, IAC, 251, 3]) + BANNER)
-            for _ in range(MAX_TRIES):
-                writer.write(LOGIN_PROMPT)
-                await writer.drain()
-                user = await read_line(reader)
-                blanks = 0
-                while user == "":  # skip blank lines and leftover CR/LF
-                    blanks += 1
-                    if blanks > MAX_BLANK_LINES:
-                        return  # a client that never types a username must not hold the slot
+            async with asyncio.timeout(SESSION_TIMEOUT):
+                # Ask the client to let us echo, like a real telnetd.
+                writer.write(bytes([IAC, 251, 1, IAC, 251, 3]) + BANNER)
+                for _ in range(MAX_TRIES):
+                    writer.write(LOGIN_PROMPT)
+                    await writer.drain()
                     user = await read_line(reader)
-                if user is None:
-                    return
-                writer.write(PASSWORD_PROMPT)
+                    blanks = 0
+                    while user == "":  # skip blank lines and leftover CR/LF
+                        blanks += 1
+                        if blanks > MAX_BLANK_LINES:
+                            return  # a client that never types a username must not hold the slot
+                        user = await read_line(reader)
+                    if user is None:
+                        return
+                    writer.write(PASSWORD_PROMPT)
+                    await writer.drain()
+                    password = await read_line(reader)
+                    if password is None:
+                        return
+                    self.bus.publish(
+                        Event("telnet", LOGIN_ATTEMPT, ip, src_port, self.port, username=user, password=password)
+                    )
+                    await asyncio.sleep(1.0)
+                    writer.write(LOGIN_FAILURE_MSG)
                 await writer.drain()
-                password = await read_line(reader)
-                if password is None:
-                    return
-                self.bus.publish(
-                    Event("telnet", LOGIN_ATTEMPT, ip, src_port, self.port, username=user, password=password)
-                )
-                await asyncio.sleep(1.0)
-                writer.write(LOGIN_FAILURE_MSG)
-            await writer.drain()
         except (asyncio.TimeoutError, ConnectionError):
             pass
         finally:
