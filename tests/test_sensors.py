@@ -236,3 +236,25 @@ async def test_http_bad_bodies_get_the_normal_page_not_a_leaky_error():
             assert r.headers["Server"] == "lighttpd/1.4.59"
     # Both requests are still logged as plain requests.
     assert [e.path for e in bus._queue._queue] == ["/login", "/login"]
+
+
+async def test_telnet_keeps_spaces_in_credentials():
+    # Bots send passwords with real spaces. They are part of the credential and
+    # must be logged as typed, not trimmed.
+    bus = EventBus()
+    server = await start_telnet(bus, "127.0.0.1", 0, ConnectionLimiter())
+    port = server.sockets[0].getsockname()[1]
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(b"root\r\n pass word \r\n")
+    await writer.drain()
+    out = b""
+    try:
+        while out.count(b"Login incorrect") < 1:
+            chunk = await asyncio.wait_for(reader.read(1024), 5)
+            if not chunk:
+                break
+            out += chunk
+    finally:
+        writer.close()
+        server.close()
+    assert [(e.username, e.password) for e in logins(bus)] == [("root", " pass word ")]
