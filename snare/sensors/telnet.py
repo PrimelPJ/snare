@@ -63,7 +63,7 @@ async def read_line(reader: asyncio.StreamReader) -> str | None:
         if chunk in (b"\n", b"\r"):
             break
     text = strip_telnet(bytes(buf)).decode("utf-8", "replace")
-    return text.strip("\r\n\x00 ")
+    return text.strip("\r\n\x00")
 
 
 class TelnetSensor:
