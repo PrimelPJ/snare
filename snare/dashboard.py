@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
 MAX_CLIENTS = 200
+SEND_TIMEOUT = 2  # seconds a browser gets to take a message before we drop it
 
 
 class Dashboard:
@@ -41,7 +42,7 @@ class Dashboard:
         # Copy the set: browsers can connect or leave while we await a send.
         for ws in list(self.clients):
             try:
-                await asyncio.wait_for(ws.send_str(msg), 2)
+                await asyncio.wait_for(ws.send_str(msg), SEND_TIMEOUT)
             except (ConnectionError, asyncio.TimeoutError, RuntimeError):
                 dead.append(ws)
         for ws in dead:
@@ -103,8 +104,8 @@ class Dashboard:
             msg = json.dumps({"type": "stats", "stats": self.stats.snapshot()})
             for ws in list(self.clients):
                 try:
-                    await ws.send_str(msg)
-                except (ConnectionError, RuntimeError):
+                    await asyncio.wait_for(ws.send_str(msg), SEND_TIMEOUT)
+                except (ConnectionError, asyncio.TimeoutError, RuntimeError):
                     self.clients.discard(ws)
 
     def app(self) -> web.Application:
