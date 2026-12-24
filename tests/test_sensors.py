@@ -207,6 +207,35 @@ async def test_dashboard_broadcast_survives_clients_changing_during_send():
     assert late in dash.clients
 
 
+class _StuckWS:
+    async def send_str(self, msg):
+        await asyncio.Event().wait()  # a browser that stopped reading
+
+
+async def test_stats_pusher_drops_a_stuck_client_and_keeps_serving_the_rest(monkeypatch):
+    from snare import dashboard
+
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(dashboard.asyncio, "sleep", lambda _s: real_sleep(0.01))
+    monkeypatch.setattr(dashboard, "SEND_TIMEOUT", 0.05)
+
+    dash = Dashboard(Stats(), (51.0, -114.0), "test")
+    stuck, good = _StuckWS(), _FakeWS()
+    dash.clients.update({stuck, good})
+
+    task = asyncio.create_task(dash.stats_pusher())
+    try:
+        for _ in range(100):
+            if stuck not in dash.clients and len(good.sent) >= 2:
+                break
+            await real_sleep(0.05)
+    finally:
+        task.cancel()
+    assert stuck not in dash.clients
+    assert good in dash.clients and len(good.sent) >= 2
+    assert not task.done() or task.cancelled()
+
+
 def test_host_key_is_never_group_or_world_readable(tmp_path, monkeypatch):
     # chmod after the write would hide the bug, so turn it off: the file has
     # to be private from the moment it is created.
